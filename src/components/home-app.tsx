@@ -1,20 +1,25 @@
 "use client";
 
 import Image, { type StaticImageData } from "next/image";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import friendsCircle from "@/images/friends-circle.jpg";
 import parkPicnic from "@/images/park-picnic.jpg";
 import { SURVEY_LENGTH } from "@/lib/survey";
 import { ArrowIcon, BrandMark, CheckIcon, LanguageSelect } from "@/components/ui";
-import { OthersInvite } from "@/components/others-invite";
+import { OneLinkEntry } from "@/components/others-invite";
 import { AccountLink } from "@/components/bloom/shared";
 import { avatarColors, initials, type AssessmentData, type ResultsData, type RoomData } from "@/components/room/common";
 import { RoomFlow, WaitingRoom } from "@/components/room/room-flow";
 import { RoomResults } from "@/components/room/room-results";
 import { I18nProvider, useI18n, type TranslationKey } from "@/lib/i18n";
-import type { Locale } from "@/lib/locales";
+import { localePath, type Locale } from "@/lib/locales";
+import { track } from "@/lib/track";
+import { useBloomCopy } from "@/lib/bloom-i18n";
 
 type Screen = "home" | "lobby" | "flow" | "waiting" | "results";
+/** The hero card's tabs: the open-link survey first, then the private room. */
+type EntryMode = "link" | "create" | "join";
 
 const repositoryUrl = "https://github.com/Her304/Aster";
 
@@ -92,7 +97,7 @@ export default function AsterApp({ locale }: { locale?: Locale }) {
 function AsterAppContent() {
   const { locale, t } = useI18n();
   const [screen, setScreen] = useState<Screen>("home");
-  const [entryMode, setEntryMode] = useState<"create" | "join">("create");
+  const [entryMode, setEntryMode] = useState<EntryMode>("link");
   const [nickname, setNickname] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [room, setRoom] = useState<RoomData | null>(null);
@@ -157,6 +162,7 @@ function AsterAppContent() {
       setEntryMode("join");
       setJoinCode(invited.toUpperCase());
     }
+    if (!invited && !roomCode) track("home_view");
     if (roomCode) {
       setBusy(true);
       openRoom(roomCode)
@@ -336,8 +342,8 @@ function AsterAppContent() {
 }
 
 function HomeScreen(props: {
-  entryMode: "create" | "join";
-  setEntryMode: (mode: "create" | "join") => void;
+  entryMode: EntryMode;
+  setEntryMode: (mode: EntryMode) => void;
   nickname: string;
   setNickname: (value: string) => void;
   joinCode: string;
@@ -347,7 +353,8 @@ function HomeScreen(props: {
   busy: boolean;
   error: string;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const b = useBloomCopy();
   return (
     <div className="home-page">
       <nav className="home-nav">
@@ -380,33 +387,40 @@ function HomeScreen(props: {
             priority
           />
         </div>
-        <form className="entry-card" onSubmit={props.enterRoom}>
+        <div className="entry-card">
           <div className="entry-tabs" role="tablist" aria-label={t("home.enterAria")}>
+            <button type="button" role="tab" aria-selected={props.entryMode === "link"} onClick={() => props.setEntryMode("link")}>{b("invite.tab")}</button>
             <button type="button" role="tab" aria-selected={props.entryMode === "create"} onClick={() => props.setEntryMode("create")}>{t("home.createTab")}</button>
             <button type="button" role="tab" aria-selected={props.entryMode === "join"} onClick={() => props.setEntryMode("join")}>{t("home.joinTab")}</button>
           </div>
-          <div className="entry-content">
-            <div>
-              <span className="card-kicker">{props.entryMode === "create" ? t("home.newCircle") : t("home.friendsWaiting")}</span>
-              <h2>{props.entryMode === "create" ? t("home.gather") : t("home.stepIn")}</h2>
-            </div>
-            {props.entryMode === "join" && (
-              <label className="field">
-                <span>{t("home.roomCode")}</span>
-                <input className="code-input" value={props.joinCode} onChange={(event) => props.setJoinCode(event.target.value.toUpperCase().slice(0, 6))} placeholder={t("home.roomPlaceholder")} autoComplete="off" required />
-              </label>
-            )}
-            <label className="field">
-              <span>{t("home.nickname")}</span>
-              <input value={props.nickname} onChange={(event) => props.setNickname(event.target.value)} placeholder={t("home.nicknamePlaceholder")} autoComplete="nickname" required minLength={2} maxLength={24} />
-            </label>
-            {props.error && <p className="form-error">{props.error}</p>}
-            <button className="button primary wide" disabled={props.busy}>
-              {props.entryMode === "create" ? t("home.create") : t("home.join")} <ArrowIcon />
-            </button>
-            <p className="privacy-micro">{t("home.consent")}</p>
-          </div>
-        </form>
+          {props.entryMode === "link" ? (
+            <OneLinkEntry />
+          ) : (
+            <form onSubmit={props.enterRoom}>
+              <div className="entry-content">
+                <div>
+                  <span className="card-kicker">{props.entryMode === "create" ? t("home.newCircle") : t("home.friendsWaiting")}</span>
+                  <h2>{props.entryMode === "create" ? t("home.gather") : t("home.stepIn")}</h2>
+                </div>
+                {props.entryMode === "join" && (
+                  <label className="field">
+                    <span>{t("home.roomCode")}</span>
+                    <input className="code-input" value={props.joinCode} onChange={(event) => props.setJoinCode(event.target.value.toUpperCase().slice(0, 6))} placeholder={t("home.roomPlaceholder")} autoComplete="off" required />
+                  </label>
+                )}
+                <label className="field">
+                  <span>{t("home.nickname")}</span>
+                  <input value={props.nickname} onChange={(event) => props.setNickname(event.target.value)} placeholder={t("home.nicknamePlaceholder")} autoComplete="nickname" required minLength={2} maxLength={24} />
+                </label>
+                {props.error && <p className="form-error">{props.error}</p>}
+                <button className="button primary wide" disabled={props.busy}>
+                  {props.entryMode === "create" ? t("home.create") : t("home.join")} <ArrowIcon />
+                </button>
+                <p className="privacy-micro">{t("home.consent")}</p>
+              </div>
+            </form>
+          )}
+        </div>
       </section>
       <section className="sample-strip">
         <p><span className="spark">✣</span> {t("home.samplePrompt")}</p>
@@ -415,7 +429,6 @@ function HomeScreen(props: {
           <button onClick={() => props.openDemo("revealed")} disabled={props.busy}>{t("home.sampleReveal")}</button>
         </div>
       </section>
-      <OthersInvite />
       <section className="how-it-works">
         <div className="how-intro">
           <span className="eyebrow">{t("home.howEyebrow")}</span>
@@ -441,6 +454,7 @@ function HomeScreen(props: {
         </div>
         <p className="footer-disclaimer">{t("home.disclaimer")}</p>
         <div className="footer-links">
+          <Link className="account-link" href={localePath(locale, "/types")}>{b("types.footerLink")}</Link>
           <AccountLink long />
           <SourceLink />
         </div>
