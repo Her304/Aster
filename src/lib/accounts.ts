@@ -17,6 +17,35 @@ export interface UserRow {
   email: string;
 }
 
+/**
+ * A guest owns a survey made before giving an email address. It is an
+ * ordinary user row whose email column holds "guest:<id>", which can never
+ * match a real address (normalizeEmail requires an "@"), so the rest of the
+ * app treats guests like any signed-in owner. Signing in with a real email
+ * later moves the survey across and removes the guest.
+ */
+const GUEST_PREFIX = "guest:";
+
+export function isGuest(user: Pick<UserRow, "email"> | undefined | null) {
+  return Boolean(user?.email.startsWith(GUEST_PREFIX));
+}
+
+/** Creates a guest account and its session, for a survey started without an email. */
+export async function createGuest() {
+  return transaction(async (database) => {
+    const user: UserRow = { id: randomUUID(), email: "" };
+    user.email = `${GUEST_PREFIX}${user.id}`;
+    await database.run("INSERT INTO users (id, email) VALUES (?, ?)", [user.id, user.email]);
+    const sessionToken = token();
+    await database.run("INSERT INTO user_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)", [
+      hashToken(sessionToken),
+      user.id,
+      Date.now() + SESSION_LIFETIME,
+    ]);
+    return { user, sessionToken };
+  });
+}
+
 export interface VisitorRow {
   id: string;
   user_id: string | null;
@@ -122,8 +151,12 @@ export async function consumeSignInCode(email: string, code: string): Promise<Co
 /**
  * Finds or creates the account, opens a session, and attaches this browser's
  * earlier answers to it so they follow the person to other devices.
+ *
+ * When a guest signs in, their survey moves to the account, unless the
+ * account already has one: then the account's own survey is kept and the
+ * guest's is removed with the guest (the sign-in panel says so beforehand).
  */
-export async function signIn(email: string, visitor: VisitorRow | undefined) {
+export async function signIn(email: string, visitor: VisitorRow | undefined, guest?: UserRow) {
   return transaction(async (database) => {
     let user = await database.get<UserRow>("SELECT id, email FROM users WHERE email = ?", [email]);
     if (!user) {
@@ -137,6 +170,25 @@ export async function signIn(email: string, visitor: VisitorRow | undefined) {
       Date.now() + SESSION_LIFETIME,
     ]);
     await database.run("DELETE FROM user_sessions WHERE user_id = ? AND expires_at <= ?", [user.id, Date.now()]);
+    let guestSurvey: "moved" | "replaced" | null = null;
+    if (guest && isGuest(guest) && guest.id !== user.id) {
+      const guestOwns = await database.get("SELECT 1 FROM surveys WHERE owner_id = ?", [guest.id]);
+      const accountOwns = await database.get("SELECT 1 FROM surveys WHERE owner_id = ?", [user.id]);
+      if (guestOwns && !accountOwns) {
+        await database.run("UPDATE surveys SET owner_id = ? WHERE owner_id = ?", [user.id, guest.id]);
+        guestSurvey = "moved";
+      } else if (guestOwns) {
+        guestSurvey = "replaced";
+      }
+      // Answers the guest gave to other people's surveys follow them too.
+      await database.run(
+        `UPDATE survey_responses SET user_id = ?
+         WHERE user_id = ? AND survey_id NOT IN (SELECT survey_id FROM survey_responses WHERE user_id = ?)`,
+        [user.id, guest.id, user.id],
+      );
+      await database.run("UPDATE visitors SET user_id = NULL WHERE user_id = ?", [guest.id]);
+      await database.run("DELETE FROM users WHERE id = ?", [guest.id]);
+    }
     if (visitor && (!visitor.user_id || visitor.user_id === user.id)) {
       await database.run("UPDATE visitors SET user_id = ? WHERE id = ?", [user.id, visitor.id]);
       await database.run(
@@ -147,7 +199,7 @@ export async function signIn(email: string, visitor: VisitorRow | undefined) {
         [user.id, visitor.id, user.id, user.id],
       );
     }
-    return { user, sessionToken };
+    return { user, sessionToken, guestSurvey };
   });
 }
 

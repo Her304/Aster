@@ -134,6 +134,13 @@ const SCHEMA_SQL = `
     PRIMARY KEY(response_id, question_id)
   );
 
+  CREATE TABLE IF NOT EXISTS funnel_counts (
+    day TEXT NOT NULL,
+    event TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(day, event)
+  );
+
   CREATE INDEX IF NOT EXISTS idx_participants_room ON participants(room_id);
   CREATE INDEX IF NOT EXISTS idx_assessments_room ON assessments(room_id);
   CREATE INDEX IF NOT EXISTS idx_answers_assessment ON answers(assessment_id);

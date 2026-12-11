@@ -796,3 +796,8 @@ a { color: inherit; }
 .admin-list li span { color: #758177; font-size: 12px; }
 .admin-export { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
 .admin-export .button { min-height: 40px; padding: 0 14px; }
+
+/* Funnel counts in the admin console. */
+.admin-funnel { margin: 0 0 28px; }
+.admin-funnel h2 { margin: 0 0 6px; }
+.admin-funnel .muted { margin: 0 0 14px; }

@@ -10,7 +10,9 @@ import {
   type ReactNode,
 } from "react";
 
-export type Locale = "en" | "zh-Hant" | "ja" | "ko";
+import { isLocale, localePath, type Locale } from "./locales";
+
+export type { Locale } from "./locales";
 
 export const localeLabels: Readonly<Record<Locale, string>> = {
   en: "English",
@@ -967,10 +969,6 @@ export interface I18nContextValue {
 const I18nContext = createContext<I18nContextValue | null>(null);
 const STORAGE_KEY = "aster_locale";
 
-function isLocale(value: string | null | undefined): value is Locale {
-  return value === "en" || value === "zh-Hant" || value === "ja" || value === "ko";
-}
-
 function browserLocale(): Locale {
   if (typeof navigator === "undefined") return "en";
   const language = navigator.language.toLowerCase();
@@ -980,30 +978,47 @@ function browserLocale(): Locale {
   return "en";
 }
 
-export function I18nProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>("en");
+/**
+ * Pages with their own address per language (the home page, /start and the
+ * type pages) pass `locale`, taken from the address, and `path`, the page's
+ * address without the language prefix. There the address decides the
+ * language, and choosing another language opens that language's address.
+ * Elsewhere the language follows the reader's last choice, then the browser.
+ */
+export function I18nProvider({ children, locale: fixed, path }: { children: ReactNode; locale?: Locale; path?: string }) {
+  const [locale, setLocaleState] = useState<Locale>(fixed ?? "en");
 
   useEffect(() => {
-    let next = browserLocale();
+    let next = fixed ?? browserLocale();
     try {
       const stored = window.localStorage.getItem(STORAGE_KEY);
-      if (isLocale(stored)) next = stored;
+      if (fixed) window.localStorage.setItem(STORAGE_KEY, fixed);
+      else if (isLocale(stored)) next = stored;
     } catch {
       // Storage can be unavailable in privacy-restricted browsing contexts.
     }
     setLocaleState(next);
     document.documentElement.lang = next;
-  }, []);
+  }, [fixed]);
 
-  const setLocale = useCallback((next: Locale) => {
-    setLocaleState(next);
-    document.documentElement.lang = next;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // The selected language still applies for the current page session.
-    }
-  }, []);
+  const setLocale = useCallback(
+    (next: Locale) => {
+      setLocaleState(next);
+      document.documentElement.lang = next;
+      try {
+        window.localStorage.setItem(STORAGE_KEY, next);
+      } catch {
+        // The selected language still applies for the current page session.
+      }
+      // On a page with an address per language, move to that language's
+      // address, unless a room or invitation is open in the query string.
+      if (path !== undefined && !window.location.search) {
+        const target = localePath(next, path);
+        if (target !== window.location.pathname) window.location.assign(target);
+      }
+    },
+    [path],
+  );
 
   const t = useCallback(
     (key: TranslationKey, variables?: TranslationVariables) =>
