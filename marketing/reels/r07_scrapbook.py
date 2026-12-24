@@ -56,7 +56,7 @@ def place(o, x, y, rot, t, style='drop', dur=.34, frm=None):
     """Put a piece down by hand: drop it from above or slide it in, then nudge it once."""
     Zc[0] += .035; z = Zc[0]; show(o, t)
     if style == 'drop':
-        key(o, 'location', [(t, 6.5), (t+dur, z)], 'QUAD', 'EASE_IN', 2)
+        key(o, 'location', [(t, z+1.3), (t+dur, z)], 'QUAD', 'EASE_IN', 2)
         key(o, 'rotation_euler', [(t, rot+rng.uniform(-.5, .5)), (t+dur, rot+.05), (t+dur+.17, rot)], 'QUAD', 'EASE_OUT', 2)
         o.location[0], o.location[1] = x, y
     else:
@@ -145,7 +145,7 @@ for i in range(9):
     x, y = rng.uniform(-3.6, 3.3), rng.choice([rng.uniform(5.95, 6.5), rng.uniform(-6.6, -6.35)])
     t = 5.05+i*.085; Zc[0] += .01; show(o, t)
     key(o, 'location', [(t, x-.8), (t+.6, x)], 'SINE', 'EASE_OUT', 0); key(o, 'location', [(t, y+.9), (t+.6, y)], 'SINE', 'EASE_OUT', 1)
-    key(o, 'location', [(t, 3.), (t+.6, .07)], 'SINE', 'EASE_IN', 2); key(o, 'rotation_euler', [(t, rng.uniform(0, 6)), (t+.6, rng.uniform(0, 6))], 'SINE', 'EASE_OUT', 2)
+    key(o, 'location', [(t, .9), (t+.6, .07)], 'SINE', 'EASE_IN', 2); key(o, 'rotation_euler', [(t, rng.uniform(0, 6)), (t+.6, rng.uniform(0, 6))], 'SINE', 'EASE_OUT', 2)
 
 # --- closing card
 card = rough_card('Card_End', 6.7, 3.5, PAPERS['white'], wob=.05, th=.05, seed=77)
