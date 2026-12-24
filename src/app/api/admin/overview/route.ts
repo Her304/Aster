@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminConfigured, adminNotConfigured, adminUnauthorized, isAdminRequest } from "@/lib/admin";
 import { transaction } from "@/lib/db";
+import { funnelSummary } from "@/lib/funnel";
 
 export const runtime = "nodejs";
 
@@ -53,6 +54,7 @@ export async function GET(request: NextRequest) {
     );
   });
 
+  const funnel = await funnelSummary(28);
   const number = (value: number | string | undefined) => Number(value || 0);
   return NextResponse.json({
     rooms: number(stats?.rooms),
@@ -70,5 +72,6 @@ export async function GET(request: NextRequest) {
     accountsLast7d: number(stats?.accounts_last_7d),
     surveys: number(stats?.surveys),
     surveyResponses: number(stats?.survey_responses),
+    funnel,
   });
 }

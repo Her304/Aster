@@ -1,6 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { BadgeList, BoardView, FlowerGuide } from "@/components/bloom/shared";
+import { ArrowIcon } from "@/components/ui";
+import { track } from "@/lib/track";
 import {
   FLOWERS,
   buildBoard,
@@ -161,6 +164,15 @@ export function RoomResults({ results }: { results: ResultsData }) {
             </li>
           ))}
         </ul>
+      </section>
+
+      {/* A room ends here; offer the open-link survey so the circle can widen. */}
+      <section className="bloom-card make-own">
+        <div>
+          <h2 className="card-title">{b("s.makeOwnTitle")}</h2>
+          <p>{b("s.makeOwnBody")}</p>
+        </div>
+        <Link className="button primary" href={`/bloom?name=${encodeURIComponent(me.nickname)}`} onClick={() => track("make_own_click")}>{b("s.makeOwn")} <ArrowIcon /></Link>
       </section>
 
       <p className="disclaimer">{t("results.disclaimer")}</p>

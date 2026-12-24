@@ -10,7 +10,9 @@ import {
   type ReactNode,
 } from "react";
 
-export type Locale = "en" | "zh-Hant" | "ja" | "ko";
+import { isLocale, localePath, type Locale } from "./locales";
+
+export type { Locale } from "./locales";
 
 export const localeLabels: Readonly<Record<Locale, string>> = {
   en: "English",
@@ -41,7 +43,7 @@ const en = {
   "home.eyebrow": "A personality reflection with friends",
   "home.titleA": "See yourself",
   "home.titleB": "in full bloom.",
-  "home.lede": "A private room where the people who know you best share how they see you — petal by petal.",
+  "home.lede": "Share one link, and the people who know you best tell you how they see you — petal by petal. Or gather a private room and reveal it together.",
   "home.trustInvite": "Invite your circle",
   "home.trustAnswer": "Answer privately",
   "home.trustReveal": "Reveal together",
@@ -178,7 +180,7 @@ const zhHant: TranslationTable = {
   "home.eyebrow": "和朋友一起進行性格映照",
   "home.titleA": "看見完整的自己",
   "home.titleB": "自在盛放。",
-  "home.lede": "在一個私密房間裡，讓最了解你的朋友逐瓣分享他們眼中的你。",
+  "home.lede": "分享一個連結，讓最了解你的人逐瓣說出他們眼中的你；也可以開一個私密房間，一起揭曉。",
   "home.trustInvite": "邀請你的朋友圈",
   "home.trustAnswer": "私下作答",
   "home.trustReveal": "一起揭曉",
@@ -312,7 +314,7 @@ const ja: TranslationTable = {
   "home.eyebrow": "友達と楽しむパーソナリティ・リフレクション",
   "home.titleA": "自分らしさを見つめて",
   "home.titleB": "ありのままに咲こう。",
-  "home.lede": "あなたをよく知る人たちが、あなたをどう見ているかを花びらのように重ねていく、プライベートな場所です。",
+  "home.lede": "リンクをひとつ共有すれば、あなたをよく知る人たちが、あなたをどう見ているかを花びらのように重ねていきます。プライベートなルームを作って、一緒に結果を見ることもできます。",
   "home.trustInvite": "仲間を招待",
   "home.trustAnswer": "非公開で回答",
   "home.trustReveal": "みんなで結果を見る",
@@ -446,7 +448,7 @@ const ko: TranslationTable = {
   "home.eyebrow": "친구와 함께하는 성격 리플렉션",
   "home.titleA": "온전히 나를 보고",
   "home.titleB": "활짝 피어나세요.",
-  "home.lede": "나를 가장 잘 아는 사람들이 각자의 시선으로 바라본 나를 꽃잎처럼 모아 보는 비공개 공간입니다.",
+  "home.lede": "링크 하나만 공유하면 나를 가장 잘 아는 사람들이 바라본 나를 꽃잎처럼 모아 볼 수 있어요. 비공개 방을 만들어 함께 결과를 볼 수도 있어요.",
   "home.trustInvite": "친구 초대하기",
   "home.trustAnswer": "비공개로 답하기",
   "home.trustReveal": "함께 결과 보기",
@@ -967,10 +969,6 @@ export interface I18nContextValue {
 const I18nContext = createContext<I18nContextValue | null>(null);
 const STORAGE_KEY = "aster_locale";
 
-function isLocale(value: string | null | undefined): value is Locale {
-  return value === "en" || value === "zh-Hant" || value === "ja" || value === "ko";
-}
-
 function browserLocale(): Locale {
   if (typeof navigator === "undefined") return "en";
   const language = navigator.language.toLowerCase();
@@ -980,30 +978,47 @@ function browserLocale(): Locale {
   return "en";
 }
 
-export function I18nProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>("en");
+/**
+ * Pages with their own address per language (the home page, /start and the
+ * type pages) pass `locale`, taken from the address, and `path`, the page's
+ * address without the language prefix. There the address decides the
+ * language, and choosing another language opens that language's address.
+ * Elsewhere the language follows the reader's last choice, then the browser.
+ */
+export function I18nProvider({ children, locale: fixed, path }: { children: ReactNode; locale?: Locale; path?: string }) {
+  const [locale, setLocaleState] = useState<Locale>(fixed ?? "en");
 
   useEffect(() => {
-    let next = browserLocale();
+    let next = fixed ?? browserLocale();
     try {
       const stored = window.localStorage.getItem(STORAGE_KEY);
-      if (isLocale(stored)) next = stored;
+      if (fixed) window.localStorage.setItem(STORAGE_KEY, fixed);
+      else if (isLocale(stored)) next = stored;
     } catch {
       // Storage can be unavailable in privacy-restricted browsing contexts.
     }
     setLocaleState(next);
     document.documentElement.lang = next;
-  }, []);
+  }, [fixed]);
 
-  const setLocale = useCallback((next: Locale) => {
-    setLocaleState(next);
-    document.documentElement.lang = next;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // The selected language still applies for the current page session.
-    }
-  }, []);
+  const setLocale = useCallback(
+    (next: Locale) => {
+      setLocaleState(next);
+      document.documentElement.lang = next;
+      try {
+        window.localStorage.setItem(STORAGE_KEY, next);
+      } catch {
+        // The selected language still applies for the current page session.
+      }
+      // On a page with an address per language, move to that language's
+      // address, unless a room or invitation is open in the query string.
+      if (path !== undefined && !window.location.search) {
+        const target = localePath(next, path);
+        if (target !== window.location.pathname) window.location.assign(target);
+      }
+    },
+    [path],
+  );
 
   const t = useCallback(
     (key: TranslationKey, variables?: TranslationVariables) =>

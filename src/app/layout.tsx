@@ -3,6 +3,7 @@ import { Caveat, Noto_Sans_HK, Noto_Serif_TC, Yomogi } from "next/font/google";
 import localFont from "next/font/local";
 import Script from "next/script";
 import "./globals.css";
+import { PAGE_META, SITE_URL } from "@/lib/locales";
 
 // Cloudflare Web Analytics beacon. Set NEXT_PUBLIC_CF_BEACON_TOKEN in the
 // Worker environment to enable visitor reporting; without it nothing loads.
@@ -69,8 +70,18 @@ const chineseSans = Noto_Sans_HK({
 });
 
 export const metadata: Metadata = {
-  title: "Aster — See yourself through your friends",
-  description: "A private personality reflection room for close friends.",
+  // Absolute base for canonical links and share images. See SITE_URL in src/lib/locales.ts.
+  metadataBase: new URL(SITE_URL),
+  applicationName: "Aster",
+  title: PAGE_META.en.home.title,
+  description: PAGE_META.en.home.description,
+  openGraph: {
+    type: "website",
+    siteName: "Aster",
+    title: PAGE_META.en.home.title,
+    description: PAGE_META.en.home.description,
+  },
+  twitter: { card: "summary_large_image", title: PAGE_META.en.home.title, description: PAGE_META.en.home.description },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

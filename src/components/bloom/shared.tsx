@@ -20,6 +20,7 @@ import {
 } from "@/lib/bloom";
 import { useBloomCopy, type BloomKey } from "@/lib/bloom-i18n";
 import { translateQuestion, useI18n, type TranslationKey } from "@/lib/i18n";
+import { localePath } from "@/lib/locales";
 import type { Dimension } from "@/lib/scoring";
 import blueHyacinth from "@/images/flowers/blue-hyacinth.webp";
 import globeAmaranth from "@/images/flowers/globe-amaranth.webp";
@@ -86,10 +87,10 @@ export function AccountLink({ long = false }: { long?: boolean }) {
 }
 
 export function BloomHeader({ children, account = true }: { children?: ReactNode; account?: boolean }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <header className="app-header">
-      <Link className="wordmark" href="/">
+      <Link className="wordmark" href={localePath(locale, "/")}>
         <BrandMark small />
         <span>{t("common.brand")}</span>
       </Link>

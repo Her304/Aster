@@ -16,16 +16,17 @@ import {
 import { useBloomCopy, type BloomKey } from "@/lib/bloom-i18n";
 import { I18nProvider, useI18n } from "@/lib/i18n";
 import { bloomSelfAnswers, clearSelfView, loadSelfView } from "@/lib/self-test";
+import { track } from "@/lib/track";
 import { BadgeList, BloomHeader, SIGN_IN_HREF, BoardView, FlowerGuide, Questionnaire, TypePicker, api, useErrorText } from "./shared";
 import { Garden } from "./garden";
 
 interface Me {
-  user: { email: string } | null;
+  user: { email: string | null; guest?: boolean } | null;
   survey: { code: string } | null;
 }
 
 interface Dashboard {
-  user: { email: string };
+  user: { email: string | null; guest?: boolean };
   survey: {
     code: string;
     displayName: string;
@@ -95,7 +96,7 @@ function BloomHomeContent() {
   return (
     <main className="app-shell bloom-shell">
       <BloomHeader account={false}>
-        {me?.user ? (
+        {me?.user?.guest ? null : me?.user ? (
           <button className="text-button" onClick={signOut}>{b("nav.signOut")}</button>
         ) : me ? (
           <a className="account-link" href={SIGN_IN_HREF}>{b("nav.signIn")}</a>
@@ -156,6 +157,8 @@ function Setup({ signedIn, onCreated }: { signedIn: boolean; onCreated: () => Pr
           selfTiebreaks: selfTest?.tiebreaks ?? null,
           notify,
           locale,
+          // Without an account the survey starts as a guest's, so the link comes first.
+          guest: !signedIn,
         }),
       });
       clearSelfView();
@@ -210,7 +213,8 @@ function Setup({ signedIn, onCreated }: { signedIn: boolean; onCreated: () => Pr
         onSubmit={(event) => {
           event.preventDefault();
           if (!ready) return;
-          if (signedIn) void create();
+          // Email is asked for first only when they want emails; otherwise the link comes first.
+          if (signedIn || !notify) void create();
           else setStage("signin");
         }}
       >
@@ -236,6 +240,7 @@ function Setup({ signedIn, onCreated }: { signedIn: boolean; onCreated: () => Pr
           <input type="checkbox" checked={notify} onChange={(event) => setNotify(event.target.checked)} />
           <span>{b("setup.notify")}</span>
         </label>
+        {notify && !signedIn && <p className="helper-note">{b("setup.notifyNeedsEmail")}</p>}
         {error && <p className="form-error">{error}</p>}
         <button className="button primary wide" disabled={!ready || busy}>{b("setup.continue")} <ArrowIcon /></button>
         {!signedIn && <button type="button" className="text-button centered-button" onClick={() => setStage("signinOnly")}>{b("setup.signIn")}</button>}
@@ -244,7 +249,11 @@ function Setup({ signedIn, onCreated }: { signedIn: boolean; onCreated: () => Pr
   );
 }
 
-function SignInPanel({ title, onSignedIn, onBack }: { title: string; onSignedIn: () => Promise<void>; onBack: () => void }) {
+interface VerifyResult {
+  guestSurvey?: "moved" | "replaced" | null;
+}
+
+function SignInPanel({ title, body, onSignedIn, onBack }: { title: string; body?: string; onSignedIn: (result: VerifyResult) => Promise<void>; onBack: () => void }) {
   const { locale } = useI18n();
   const b = useBloomCopy();
   const errorText = useErrorText();
@@ -272,8 +281,8 @@ function SignInPanel({ title, onSignedIn, onBack }: { title: string; onSignedIn:
     setBusy(true);
     setError("");
     try {
-      await api("/api/auth/verify", { method: "POST", body: JSON.stringify({ email, code }) });
-      await onSignedIn();
+      const result = await api<VerifyResult>("/api/auth/verify", { method: "POST", body: JSON.stringify({ email, code }) });
+      await onSignedIn(result);
     } catch (caught) {
       setError(errorText(caught));
     } finally {
@@ -292,7 +301,7 @@ function SignInPanel({ title, onSignedIn, onBack }: { title: string; onSignedIn:
     >
       <button type="button" className="back-link" onClick={onBack}><ArrowIcon direction="left" /> {b("signin.back")}</button>
       <h1 className="card-title">{title}</h1>
-      <p>{b("signin.body")}</p>
+      <p>{body ?? b("signin.body")}</p>
       {!sent ? (
         <label className="field">
           <span>{b("signin.email")}</span>
@@ -340,7 +349,9 @@ function DashboardView({ data, reload }: { data: Dashboard; reload: () => Promis
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [selfTest, setSelfTest] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [letters, setLetters] = useState(survey.selfType);
+  const guest = Boolean(data.user.guest);
 
   useEffect(() => setLink(`${window.location.origin}/s/${survey.code}`), [survey.code]);
   useEffect(() => setLetters(survey.selfType), [survey.selfType]);
@@ -364,12 +375,29 @@ function DashboardView({ data, reload }: { data: Dashboard; reload: () => Promis
   const patch = (body: Record<string, unknown>) => act(() => api("/api/bloom", { method: "PATCH", body: JSON.stringify(body) }), b("dash.saved"));
 
   async function share() {
+    track("link_shared");
     if (navigator.share) {
       await navigator.share({ title: "Aster", text: b("dash.shareText"), url: link }).catch(() => undefined);
     } else {
       await navigator.clipboard.writeText(link);
       setNotice(b("dash.copied"));
     }
+  }
+
+  if (saving) {
+    return (
+      <SignInPanel
+        title={b("signin.guestTitle")}
+        body={b("dash.guestBody")}
+        onBack={() => setSaving(false)}
+        onSignedIn={async (result) => {
+          setSaving(false);
+          await reload();
+          if (result.guestSurvey === "replaced") setNotice(b("dash.guestReplaced"));
+          else setNotice(b("dash.saved"));
+        }}
+      />
+    );
   }
 
   if (selfTest) {
@@ -406,9 +434,17 @@ function DashboardView({ data, reload }: { data: Dashboard; reload: () => Promis
         <strong className="link-text">{link.replace(/^https?:\/\//, "")}</strong>
         <div className="inline-actions">
           <button className="button primary" onClick={share}>{b("dash.share")} <ArrowIcon /></button>
-          <button className="button secondary" onClick={async () => { await navigator.clipboard.writeText(link); setNotice(b("dash.copied")); }}>{b("dash.copy")}</button>
+          <button className="button secondary" onClick={async () => { track("link_shared"); await navigator.clipboard.writeText(link); setNotice(b("dash.copied")); }}>{b("dash.copy")}</button>
         </div>
       </section>
+
+      {guest && (
+        <section className="bloom-card guest-card">
+          <h2 className="card-title">{b("dash.guestTitle")}</h2>
+          <p>{b("dash.guestBody")}</p>
+          <button className="button primary" onClick={() => setSaving(true)}>{b("dash.guestSave")} <ArrowIcon /></button>
+        </section>
+      )}
 
       <Garden plants={[...responses].reverse()} />
 
@@ -492,10 +528,14 @@ function DashboardView({ data, reload }: { data: Dashboard; reload: () => Promis
           <input type="checkbox" checked={survey.status === "open"} onChange={(event) => patch({ status: event.target.checked ? "open" : "closed" })} />
           <span>{b("dash.open")}</span>
         </label>
-        <label className="toggle-row">
-          <input type="checkbox" checked={survey.notify} onChange={(event) => patch({ notify: event.target.checked, locale })} />
-          <span>{b("dash.notify")}</span>
-        </label>
+        {guest ? (
+          <p className="helper-note">{b("dash.guestNotify")}</p>
+        ) : (
+          <label className="toggle-row">
+            <input type="checkbox" checked={survey.notify} onChange={(event) => patch({ notify: event.target.checked, locale })} />
+            <span>{b("dash.notify")}</span>
+          </label>
+        )}
         <label className="toggle-row">
           <input type="checkbox" checked={survey.boardPublic} onChange={(event) => patch({ boardPublic: event.target.checked })} />
           <span>{b("dash.boardPublic")}</span>
@@ -505,7 +545,7 @@ function DashboardView({ data, reload }: { data: Dashboard; reload: () => Promis
       <section className="bloom-card privacy-card">
         <h2 className="card-title">{b("dash.privacyTitle")}</h2>
         <p>{b("dash.privacyBody")}</p>
-        <p className="muted">{b("dash.signedInAs", { email: data.user.email })}</p>
+        <p className="muted">{guest || !data.user.email ? b("dash.guestAs") : b("dash.signedInAs", { email: data.user.email })}</p>
         <div className="inline-actions">
           <button
             className="button danger"
@@ -548,6 +588,7 @@ function ResultCard({ total, locale }: { total: number; locale: string }) {
 
   async function share() {
     setError("");
+    track("card_shared");
     try {
       const file = await cardFile();
       if (navigator.canShare?.({ files: [file] })) {
@@ -582,11 +623,15 @@ function ResultCard({ total, locale }: { total: number; locale: string }) {
             <button className="button primary" onClick={share}>{b("dash.cardShare")} <ArrowIcon /></button>
             <button
               className="button secondary"
-              onClick={() => cardFile().then(download).catch((caught) => setError(errorText(caught)))}
+              onClick={() => {
+                track("card_shared");
+                cardFile().then(download).catch((caught) => setError(errorText(caught)));
+              }}
             >
               {b("dash.cardDownload")}
             </button>
           </div>
+          <p className="helper-note">{b("dash.cardTip")}</p>
           {error && <p className="form-error">{error}</p>}
         </>
       )}

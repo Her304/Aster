@@ -115,9 +115,10 @@ export async function GET(request: Request) {
           </div>
         )}
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: "auto" }}>
-          <div style={{ fontFamily: serifStack, fontSize: 60 }}>{ask}</div>
-          <div style={{ fontSize: 36, color: palette.fern }}>{link}</div>
+        {/* Large enough to read on a phone at story size, with the link set apart so it can be typed or stickered. */}
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 26, marginTop: "auto" }}>
+          <div style={{ fontFamily: serifStack, fontSize: 92, lineHeight: 1.05 }}>{ask}</div>
+          <div style={{ display: "flex", padding: "16px 34px", borderRadius: 999, background: palette.white, border: `3px solid ${palette.ink}`, fontSize: 46, color: palette.ink }}>{link}</div>
         </div>
       </div>
     ),

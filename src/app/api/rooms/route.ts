@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { createRoom } from "@/lib/db";
+import { recordEvent } from "@/lib/funnel";
 import { cleanNickname, clientKey, error, isRateLimited } from "@/lib/http";
 import { sessionCookie } from "@/lib/session";
 
@@ -17,5 +18,6 @@ export async function POST(request: NextRequest) {
     recoveryPath: `/api/recover?token=${created.recoveryToken}`,
   });
   response.cookies.set(sessionCookie(created.sessionToken));
+  after(() => recordEvent("room_created"));
   return response;
 }

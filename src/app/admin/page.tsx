@@ -18,7 +18,24 @@ interface Overview {
   accountsLast7d: number;
   surveys: number;
   surveyResponses: number;
+  funnel?: { days: number; totals: Array<{ event: string; count: number; last7: number }> };
 }
+
+/** Plain names for the funnel steps counted by src/lib/funnel-events.ts. */
+const FUNNEL_LABELS: Record<string, string> = {
+  home_view: "Home page visits",
+  types_view: "Type page visits",
+  start_click: "Get started pressed",
+  start_view: "Start page visits",
+  survey_created: "Surveys created",
+  guest_saved: "Guest surveys saved with email",
+  link_shared: "Survey links shared or copied",
+  card_shared: "Result cards shared or saved",
+  answer_submitted: "Survey answers submitted",
+  make_own_click: "Respondents pressed Make my own",
+  respondent_started_own: "Respondents who created their own survey",
+  room_created: "Private rooms created",
+};
 
 interface UserRow {
   id: string;
@@ -367,6 +384,27 @@ export default function AdminPage() {
               {note ? <small>{note}</small> : null}
             </article>
           ))}
+        </section>
+      ) : null}
+
+      {overview?.funnel ? (
+        <section className="admin-funnel">
+          <h2>Funnel, last {overview.funnel.days} days</h2>
+          <p className="muted">Daily totals only; nothing about who did what is stored. Counting starts when this version is deployed.</p>
+          <table className="admin-table">
+            <thead>
+              <tr><th>Step</th><th>Last 7 days</th><th>Last {overview.funnel.days} days</th></tr>
+            </thead>
+            <tbody>
+              {overview.funnel.totals.map((row) => (
+                <tr key={row.event}>
+                  <td>{FUNNEL_LABELS[row.event] ?? row.event}</td>
+                  <td>{row.last7.toLocaleString()}</td>
+                  <td>{row.count.toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </section>
       ) : null}
 

@@ -234,7 +234,7 @@ export const BADGES = [
 export type Badge = (typeof BADGES)[number];
 
 /** Keyed "your letter>the letter others agree on". */
-const OUTSIDE_BADGES: Record<string, Badge> = {
+export const OUTSIDE_BADGES: Readonly<Record<string, Badge>> = {
   "I>E": "undercover-introvert",
   "E>I": "quiet-extravert",
   "N>S": "grounded-dreamer",

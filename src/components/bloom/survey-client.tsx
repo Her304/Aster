@@ -6,6 +6,7 @@ import { ArrowIcon } from "@/components/ui";
 import { RELATIONS, matchingLetters, type Board, type BloomAnswers, type Flower, type Relation, type Tiebreaks } from "@/lib/bloom";
 import { useBloomCopy } from "@/lib/bloom-i18n";
 import { I18nProvider, useI18n } from "@/lib/i18n";
+import { track } from "@/lib/track";
 import { ApiError, BloomHeader, BoardView, FlowerAchievement, Questionnaire, api, useErrorText } from "./shared";
 
 interface SurveyView {
@@ -170,6 +171,14 @@ function ResultView({ view }: { view: SurveyView }) {
         )}
       </section>
       <FlowerAchievement flower={response.flower} similarity={response.similarity} ownerName={ownerName} />
+      {/* Straight after the flower, while the moment is fresh: the respondent's turn to ask. */}
+      <section className="bloom-card make-own">
+        <div>
+          <h2 className="card-title">{b("s.makeOwnTitle")}</h2>
+          <p>{b("s.makeOwnBody")}</p>
+        </div>
+        <Link className="button primary" href={`/bloom?name=${encodeURIComponent(response.name)}`} onClick={() => track("make_own_click")}>{b("s.makeOwn")} <ArrowIcon /></Link>
+      </section>
       <section className="bloom-card">
         <h2 className="card-title">{b("s.boardTitle", { name: ownerName })}</h2>
         {view.board ? (
@@ -180,13 +189,6 @@ function ResultView({ view }: { view: SurveyView }) {
           <p className="muted">{b("s.boardWait", { threshold: view.boardThreshold, count: view.total })}</p>
         )}
         <p className="helper-note">{b("s.remembered")}</p>
-      </section>
-      <section className="bloom-card make-own">
-        <div>
-          <h2 className="card-title">{b("s.makeOwnTitle")}</h2>
-          <p>{b("s.makeOwnBody")}</p>
-        </div>
-        <Link className="button primary" href={`/bloom?name=${encodeURIComponent(response.name)}`}>{b("s.makeOwn")} <ArrowIcon /></Link>
       </section>
     </>
   );
