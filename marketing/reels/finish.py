@@ -35,12 +35,12 @@ class R01:
         s.pts = json.load(open(f'{WORK}/frames/r01_points.json')); s.words = json.load(open(f'{WORK}/frames/r01_words.json'))
         s.title = lines([('Everyone sees you', F('newsreader', 88)), ('from a different window.', F('newsreader', 88))], W/2, 222, CREAM, 1.04, 4, (52, 44, 92)); s.lock = lockup(1470, CREAM, 3, (58, 46, 66))
     def frame(s, p, t, f):
-        x, a, _ = draw(p, f, sun=3., key=.60, tone=(.26, .60), shadow='#5a4f96', shadow_mix=.80, lines_far=(26, 60)); em = np.clip(p['Emit'].max(2)*3, 0, 1)[..., None]
+        x, a, _ = draw(p, f, sun=3., key=.60, tone=(.26, .60), shadow='#5a4f96', shadow_mix=.80, lines_far=(26, 60), stain=.55); em = np.clip(p['Emit'].max(2)*3, 0, 1)[..., None]
         x = x*(1-em)+x*em*np.array([1.05, 1.0, .92]); x = x*(1-.20*(1-em)*np.array([.75, .95, .35]))                                                     # dusk falls on everything but the windows
-        sky = cloud_sky(f, '#6f7fc0', '#f7c3a8', seed=5, white='#ffe3cf', shade='#c79cc0', rows=((.86, 1.), (.55, .85)), shift=(0, -90), tone=1.); x = x*a[..., None]+sky*(1-a[..., None]); P = s.pts[str(min(f, 222))]
+        sky = cloud_sky(f, '#6f7fc0', '#f7c3a8', seed=5, white='#ffe3cf', shade='#c79cc0', rows=((.86, 1.), (.55, .85)), shift=(0, 95), tone=1.); x = x*a[..., None]+sky*(1-a[..., None]); P = s.pts[str(min(f, 222))]
         for i, (w, t0) in enumerate(s.words.items()):
             u = t-t0+.05; cx, cy, z = P[w+'|c']; rx = abs(P[w+'|r'][0]-cx)*W
-            if 0 <= u < .42: m = pops(f//2, cx*W, cy*H, rx*1.25, rx*1.35, u/.42, 14, i, max(.7, rx/110)); x = over(x, G(np.maximum(m, np.roll(m, 3, 0)), 1.2), INKf, .55); x = over(x, m, (1, .97, .86))
+            if 0 <= u < .42: m = pops(f//2, cx*W, cy*H, rx*1.25, rx*1.35, u/.42, 14, i, min(1.7, max(.7, rx/110))); x = over(x, G(np.maximum(m, np.roll(m, 3, 0)), 1.2), INKf, .55); x = over(x, m, (1, .97, .86))
             if u < .06: continue
             k = back(min(1, (u-.06)/.25)); size = float(np.clip(330/max(z, 1), 35, 74)); ft = F('caveat', max(6, size*1.22*k)); L = layer(); d = ImageDraw.Draw(L); tw = d.textlength(w, font=ft)
             px, py = P[w][0]*W, P[w][1]*H; side = -1 if w in ('scary', 'always late', 'chaotic') and z > 12 else 1; side = -1 if w == 'calm' and z <= 12 else side; bx = tw/2+size*.52*k; by = size*.74*k
@@ -49,6 +49,7 @@ class R01:
                 m, o = balloon(qx, qy, bx, by, (px-side*size*.35, py+size*.42), f, i); x = over(x, o, INKf, .95); x = over(x, m, (.995, .98, .94)); d.text((qx, qy-size*.03), w, font=ft, fill=INK+(255,), anchor='mm'); x = put(x, L)
         if t < 1.5:
             ft = F('newsreader', 84); k = 1. if t > .3 else back(.55+min(.45, t*1.5)); m, o = balloon(W/2, 1440, 420*k, 146*k, (W/2+235, 1205), f, 40); x = over(x, o, INKf, .95); x = over(x, m, (.995, .98, .94)); x = put(x, lines([('How do your', ft), ('friends see you?', ft)], W/2, 1332, INK, 1.08))
+        dk = ease(t, 6.3, .4)*np.clip((npr._yy-1415)/70, 0, 1)[..., None]; x = x*(1-dk*.50)+np.array([.16, .13, .27])*dk*.50
         x = step_in(x, s.title, t, 5.5); x = step_in(x, s.lock, t, 6.6); return paper(x)
 
 class R05:
@@ -59,11 +60,11 @@ class R05:
     def path(s, f): return ('r05_bigger_A', f) if f <= s.CUT else ('r05_bigger_B', f-s.CUT)
     def frame(s, p, t, f):
         T = s.CUT/FPS; A = f <= s.CUT; g = f if A else f-s.CUT; hz = s.P['A' if A else 'B'][str(max(1, min(g, 66 if A else 174)))]
-        x, a, _ = draw(p, f, sun=3., key=.62, tone=(.24, .56), shadow='#565a9a' if not A else '#4f6a8c', shadow_mix=.62, lines_far=(6, 9) if A else (26, 60), fog=True, emax=.80); y0 = (hz['horizon'][1]-.60)*H
+        x, a, _ = draw(p, f, sun=3., key=.62, tone=(.24, .56), shadow='#565a9a' if not A else '#4f6a8c', shadow_mix=.62, lines_far=(6, 9) if A else (15, 26), fog=True, emax=.80); y0 = (hz['horizon'][1]-.60)*H
         sky = cloud_sky(f, '#8fc0e6' if not A else '#b9cbd6', '#fbe6da' if not A else '#f1ead9', seed=11 if not A else 4, shade='#cdbfe2' if not A else '#c9cdd6', rows=((1.10, 1.), (.80, 1.), (.42, .75)) if not A else ((.95, .9),), shift=(0, y0+60)); x = x*a[..., None]+sky*(1-a[..., None])
         if not A:
             u = t-T; fl = s.P['B'][str(min(g, 174))]['flower']; k = ease(u, .75, .4)*(1-ease(u, 2.3, .6))
-            if k > .02: m = focus_lines(f, fl[0]*W, fl[1]*H, 640, k); m = m*(1-ss(np.clip(a, 0, 1), .3, .7)*.0)*(1-ss(npr._yy, 1100, 1300)*.85); fg = np.clip(p['Uvk'][..., 2]*3, 0, 1); x = over(x, m*(1-fg*ss(-npr._yy, -1050, -900)), INKf, .74)
+            if k > .02: m = focus_lines(f, fl[0]*W, fl[1]*H, 430, k, 170); m = m*(1-ss(np.clip(a, 0, 1), .3, .7)*.0)*(1-ss(npr._yy, 1100, 1300)*.85); fg = np.clip(p['Uvk'][..., 2]*3, 0, 1); x = over(x, m*(1-fg*ss(-npr._yy, -1050, -900)), INKf, .74)
             dk = ease(t, 7.0, .5)*np.clip((npr._yy-1400)/90, 0, 1)[..., None]; x = x*(1-dk*.50)+np.array([.10, .20, .20])*dk*.50
         # the panel: a small framed drawing that bursts to the full page
         k = 0. if A else min(1., (u*12//1)/3.); q = 1-(1-k)**2; B = s.BOX; M = 34; b = [B[0]*(1-q)-M*q, B[1]*(1-q)-M*q, B[2]*(1-q)+(W+M)*q, B[3]*(1-q)+(H+M)*q]
