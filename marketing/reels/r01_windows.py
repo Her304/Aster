@@ -14,7 +14,7 @@ r2 = N('ShaderNodeValToRGB'); r2.color_ramp.elements[0].position = .52; r2.color
 mx = N('ShaderNodeMix'); mx.data_type = 'RGBA'; mx.inputs[7].default_value = hexc('#f6c9b0')
 L(tc.outputs['Generated'], mp.inputs[0]); L(mp.outputs[0], n.inputs['Vector']); L(n.outputs[0], r2.inputs[0]); L(r2.outputs[0], mx.inputs[0]); L(rn.outputs[0], mx.inputs[6]); L(mx.outputs[2], bg.inputs[0])
 
-def boxes(name, items, mats, parent=None):
+def boxes(name, items, mats, parent=None, one=False):
     """items: (centre xyz, size xyz, material index) merged into one mesh"""
     V, F, M = [], [], []
     for (c, d, m) in items:
@@ -22,6 +22,7 @@ def boxes(name, items, mats, parent=None):
         V += [(c[0]+a*x, c[1]+b*y, c[2]+e*z) for a, b, e in ((-1,-1,-1),(1,-1,-1),(1,1,-1),(-1,1,-1),(-1,-1,1),(1,-1,1),(1,1,1),(-1,1,1))]
         F += [tuple(k+i for i in f) for f in ((0,3,2,1),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7))]; M += [m]*6
     me = bpy.data.meshes.new(name); me.from_pydata(V, [], F); me.polygons.foreach_set('material_index', M)
+    lid = np.repeat(np.random.default_rng(len(items)).uniform(0, 1, (1 if one else len(items), 3)), 8*(len(items) if one else 1), 0); me.attributes.new('Lid', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', lid.astype('f').ravel())
     for m in mats: me.materials.append(m)
     return link(bpy.data.objects.new(name, me), parent)
 
@@ -30,27 +31,17 @@ def prism(name, outline, y0, y1, mat):
     F = [tuple(range(n)), tuple(range(2*n-1, n-1, -1))]+[(i, i+n, (i+1) % n+n, (i+1) % n) for i in range(n)]
     me = bpy.data.meshes.new(name); me.from_pydata(V, [], F); me.materials.append(mat); me.validate(); return link(bpy.data.objects.new(name, me))
 
-M = lambda n, a, b, sc=.9, bump=.5, bs=14, rough=.95: mat_flat('M_'+n, a, rough, .16, sc, bump, bs, col2=b, spec=.06, coords='Object')
-trim = M('Trim', '#e9dcc2', '#d9c7a6', 2); roof = M('Roof', '#8c4a3a', '#6d3a35', 2.5, .8, 9); roof2 = M('Slate', '#56607a', '#434d66', 2.5, .8, 9); dark = mat_flat('M_Dark', '#2a2630', .9)
-iron = mat_flat('M_Iron', '#23302c', .6); stone = M('Stone', '#b9ab95', '#94897c', 1.6, .8, 20)
+M = lambda n, a, b, sc=.9, bump=0, bs=14, rough=.95, ink=None, k=1.: mat_flat('M_'+n, a, rough, .16, sc, 0, bs, col2=b, spec=0, coords='Object', ink=ink, iscale=k)
+trim = M('Trim', '#e9dcc2', '#d9c7a6', 2); roof = M('Roof', '#b5604a', '#9a4d40', 2.5, ink='tile', k=1.6); roof2 = M('Slate', '#6c7898', '#596482', 2.5, ink='tile', k=1.6); dark = mat_flat('M_Dark', '#2a2630', .9)
+iron = mat_flat('M_Iron', '#23302c', .6); stone = M('Stone', '#c9b9a0', '#b3a28d', 1.6, ink='crack', k=2.)
 petal_m = mat_attr('M_Petal', .7, .25); leafm = petal_m
 
 # --- windows
 WORDS = {}; POINTS = {}
-def friend(style, x, y, z, k, mat, parent):
-    mb = MB()
-    def blob(rings):
-        a = np.linspace(0, 2*math.pi, 16, endpoint=False); P = np.zeros((len(rings), 16, 3))
-        for i, (h, rx, ry) in enumerate(rings): P[i, :, 0] = np.cos(a)*rx; P[i, :, 1] = np.sin(a)*ry; P[i, :, 2] = h
-        mb.grid(P, lin('#3a1f14'), None, closed=True)
-    blob([(-.5, .30, .1), (-.1, .335, .1), (.08, .345, .1), (.17, .31, .09), (.22, .19, .08), (.25, .09, .06), (.29, .062, .05), (.40, .06, .05)])
-    q = np.linspace(-1, 1, 13); c = lambda w: np.sqrt(np.clip(1-q*q, 0, 1))*w+.002; H = .475
-    blob([(H+.150*a, b, b*.6) for a, b in zip(q, c(.112))])
-    if style == 0: blob([(H-.115, .085, .05), (H-.10, .150, .06), (H, .152, .07), (H+.09, .135, .07), (H+.155, .08, .05), (H+.175, .01, .01)])   # bob
-    if style == 1: blob([(H+.03+.145*a, b, b*.6) for a, b in zip(q, c(.122))]); blob([(H+.215+.062*a, b, b*.7) for a, b in zip(q, c(.066))])       # bun
-    if style == 2: blob([(H+.01, .122, .07), (H+.09, .130, .07), (H+.15, .10, .06), (H+.185, .05, .04), (H+.19, .01, .01)])                         # short
-    o = mb.object('Friend', [mat], parent); o.location = (x, y, z); o.scale = (k, k, k); return o
-
+CAST = [('bob', '#a4683a', '#e2b445', 'chin', '#ecc4a4', None), ('curly', '#54342a', '#b7a3d6', 'sill', '#a87552', None), ('bun', '#2f2628', '#7f9c84', 'chin', '#ecc4a4', None), ('short', '#2b2738', '#6f93b8', 'sill', '#8a5c42', '#f1ead9'), ('long', '#7a5236', '#d1806a', 'chin', '#d9a383', None), ('long', '#8b5a35', '#7fb8ae', 'chin', '#ecc4a4', None)]
+def friend(i, x, y, z, k, parent):
+    h, hc, tp_, pose, sk, st = CAST[i % 6]; o, hd, hp = person(f'P{wn[0]}', petal_m, h, hc, tp_, sk, pose, seed=i, stripe=st, face=True, trousers='#54607a'); o.parent = parent; o.location = (x, y, z); o.scale = (k,)*3; o.rotation_euler = (0, 0, .22 if x > 0 else -.22)
+    p_ = i*.9; key(hd, 'rotation_euler', [(q*1.55, .09*math.sin(p_+q*1.9)) for q in range(7)], 'SINE', 'EASE_IN_OUT', 1); return o
 def you(kind, base, tip, deep, parent, w):
     """The same aster, as each friend sees it, in a pot on the sill."""
     root = empty('You_'+kind, (0, -.10, .02), parent); mb = MB(); rr = np.random.default_rng(abs(hash(kind)) % 999 if False else len(kind)*7)
@@ -60,7 +51,7 @@ def you(kind, base, tip, deep, parent, w):
         lean = .55 if kind == 'droop' else rr.normal(0, .06); c, _ = tube(mb, [(x*.35, 0, .2), (x*.6-lean*.1, 0, .2+h*.45), (x, 0, .2+h)], [.016, .011], '#4f6a40', 5)
         f = MB(); aster_mesh(f, bloom=b, R=R, petals=(20, 16, 11), florets=60, nu=7, nv=5, base=base, tip=tip, deep=deep, seed=int(h*100))
         T = np.array(Matrix.Rotation(rr.normal(0, .25)+(lean if kind == 'droop' else 0), 3, 'Y') @ Matrix.Rotation(1.12 if b > .5 and kind != 'spiky' else .35, 3, 'X')); 
-        V = [p@T.T+np.array([x, 0, .2+h]) for p in f.v]; mb.f += [q+mb.n for q in f.f]; mb.v += V; mb.c += f.c; mb.uv += f.uv; mb.m += f.m; mb.n += f.n
+        mb.join(f, [p@T.T+np.array([x, 0, .2+h]) for p in f.v])
         leaf(mb, c[4], rr.uniform(2.5, 4), .22, .07, .5, -.8, '#56733f'); leaf(mb, c[3], rr.uniform(-.8, .6), .2, .06, .5, -.8, '#56733f')
     a = np.linspace(0, 2*math.pi, 18, endpoint=False); prof = [(0, .10), (.02, .11), (.17, .145), (.175, .165), (.215, .165), (.215, .13), (.19, .12)]; kx = 2.0 if kind == 'three' else 1.
     mb.grid(np.stack([np.stack([np.cos(a)*r*kx, np.sin(a)*r, np.full(18, z)], -1) for z, r in prof]), lin('#b4694a'), None, closed=True)
@@ -70,7 +61,7 @@ KINDS = [('one', '#8f6fcb', '#c3aee6', '#5d3f96'), ('mess', '#dd6f8f', '#f2adbf'
          ('three', '#f0eadb', '#fffdf4', '#cfc3a4'), ('droop', '#e3bd4a', '#f7e08f', '#b58a1f'), ('spiky', '#6b2f7d', '#9a57ad', '#3e1650'), ('one', '#f0b3c5', '#fbdde5', '#d07f9b')]
 wn = [0]
 def window(x, z, w, h, t, shut, word=None, kind=None, y=0.):
-    i = wn[0]; wn[0] += 1; root = empty(f'Window_{i}', (x, y, z)); d = .62
+    i = wn[0]; wn[0] += 1; root = empty(f'Window_{i}', (x, y, z)); d = .95
     kind = kind or KINDS[R_.randrange(8)]
     glow = mat_flat(f'M_Glow_{i}', ['#ffc56e', '#ffb85c', '#ffd08a', '#f9b06a'][i % 4], .9); p = next(q for q in glow.node_tree.nodes if q.type == 'BSDF_PRINCIPLED')
     p.inputs['Emission Color'].default_value = hexc(['#ffb552', '#ffa648', '#ffc26a', '#f79f47'][i % 4]); es = p.inputs['Emission Strength']; pk = 1.0 if word else .82
@@ -81,13 +72,13 @@ def window(x, z, w, h, t, shut, word=None, kind=None, y=0.):
     f = .05; items += [((sx*(w/2-f/2), .34, h/2), (f, .05, h), 0) for sx in (-1, 1)]+[((0, .34, h-f/2), (w, .05, f), 0), ((0, .34, f/2), (w, .05, f), 0), ((0, .34, h*.70), (w, .04, .035), 0)]
     items += [((0, .34, h*.85), (.035, .04, h*.3), 0)]
     boxes('Frame', items, [trim], root)
-    fm = friend_m; friend(i % 3, w*(.17 if i % 2 else -.17), .50, .30, 1.0, fm, root)
-    if word or R_.random() < .75: q = you(*kind, root, w); q.location.x = w*(-.10 if i % 2 else .12); q.location.y = .235; key(q, 'scale', [(0, (.001,)*3), (t+.10, (.001,)*3), (t+.62, (.95,)*3)], 'BACK', 'EASE_OUT')
+    friend(i, w*(.20 if i % 2 else -.20), .52, -.15, 1.42, root)
+    if word or R_.random() < .75: q = you(*kind, root, w); q.location.x = w*(-.25 if i % 2 else .25); q.location.y = .235; key(q, 'scale', [(0, (.001,)*3), (t+.10, (.001,)*3), (t+.62, (.95,)*3)], 'BACK', 'EASE_OUT')
     # curtains
     mb = MB()
     for sx in (-1, 1):
         u = np.linspace(0, 1, 13); zz = np.linspace(0, h, 7); U, Zz = np.meshgrid(u, zz, indexing='ij'); ww = .24*w*(.55+.45*np.abs(Zz/h-.35)**.7)
-        mb.grid(np.stack([sx*(w/2-U*ww), .41+.02*np.sin(U*18), Zz], -1), lin('#f3dfbb'))
+        mb.grid(np.stack([sx*(w/2-U*ww), .41+.02*np.sin(U*18), Zz], -1), lin('#f6e6c6'), kind=0.)
     mb.object('Curtain', [petal_m], root)
     for sx in (-1, 1):                                     # shutters, hinged at the jambs
         hinge = empty(f'Hinge_{i}_{sx}', (sx*w/2, -.05, 0), root); sw = w/2
@@ -96,7 +87,7 @@ def window(x, z, w, h, t, shut, word=None, kind=None, y=0.):
         boxes('Shutter', it, [shut], hinge); full = -sx*2.72 if sx > 0 else 2.72
         full = -2.72 if sx < 0 else 2.72
         key(hinge, 'rotation_euler', [(0, 0), (max(t-.10, .01), 0), (t, -full*.02), (t+.55, full*(1+R_.uniform(-.05, .03)))] if t > .15 else [(0, full*.12), (t+.6, full)], 'BACK', 'EASE_OUT', 2)
-    if word: POINTS[word] = (root, (0, -.3, -.42)); WORDS[word] = t+.18
+    if word: POINTS[word] = (root, (w*.42, -.1, h*.88)); POINTS[word+'|c'] = (root, (0, -.1, h/2)); POINTS[word+'|r'] = (root, (w*.75, -.1, h/2)); WORDS[word] = t+.18
     return root
 friend_m = mat_flat('M_Silhouette', '#7a3d1c', .95)
 
@@ -110,7 +101,7 @@ ORDER[(2, 1, 1)] = (2.65, 'scary', KINDS[6]); ORDER[(0, 1, 1)] = (3.05, 'always 
 rest = [(a, b, c) for a in range(3) for b in range(3) for c in range(2) if (a, b, c) not in ORDER]; R_.shuffle(rest)
 for i, k in enumerate(rest): ORDER[k] = (4.0+i*.145, None, None)
 for hi, (cx, hw, nf, (ca, cb), gab, shut, rf, dz) in enumerate(houses):
-    wall = M(f'Wall{hi}', ca, cb, .8, .7, 7); top = GF+FH*nf+dz; it = []
+    wall = M(f'Wall{hi}', ca, cb, .8, ink='brick', k=1.15); top = GF+FH*nf+dz; it = []
     cols = [cx-1.17, cx+1.17]; zb = GF+dz
     it.append(((cx, .25, zb/2+.30), (hw, .5, zb+.6), 0))
     for f in range(nf):
@@ -119,7 +110,7 @@ for hi, (cx, hw, nf, (ca, cb), gab, shut, rf, dz) in enumerate(houses):
         zt = z0+H0; zn = zb+(f+1)*FH+.62 if f < nf-1 else top+.5; it.append(((cx, .25, (zt+zn)/2), (hw, .5, zn-zt), 0))
         for ci, c in enumerate(cols):
             t, wd, kd = ORDER[(hi, f, ci)]; window(c, z0, W0, H0, t, shut, wd, kd)
-    boxes(f'House{hi}', it, [wall]); boxes(f'Bands{hi}', [((cx, -.06, zb+.12), (hw, .16, .16), 0), ((cx, -.10, top+.42), (hw+.1, .3, .2), 0)]+[((cx+sx*(hw/2-.12), -.02, top/2+.3), (.22, .1, top), 0) for sx in (-1, 1)], [trim])
+    boxes(f'House{hi}', it, [wall], one=True); boxes(f'Bands{hi}', [((cx, -.06, zb+.12), (hw, .16, .16), 0), ((cx, -.10, top+.42), (hw+.1, .3, .2), 0)]+[((cx+sx*(hw/2-.12), -.02, top/2+.3), (.22, .1, top), 0) for sx in (-1, 1)], [trim])
     e = top+.5
     if gab == 'step':
         st = 5; ol = [(cx-hw/2, e)]
@@ -143,7 +134,7 @@ for hi, (cx, hw, nf, (ca, cb), gab, shut, rf, dz) in enumerate(houses):
     aw = box('Awning', (2.5, 1.0, .06), (cx-.95, -.5, 2.80), [M('Aw1', '#e6d7b8', '#d2bf99'), M('Aw2', '#8f6fb0', '#79599b'), M('Aw3', '#d08a5a', '#b87446')][hi], rot=(.45, 0, 0))
 
 # --- street, distance, lamps
-box('Street', (60, 60, .1), (0, -20, -.05), M('Cobble', '#8d8794', '#6f6a7c', 3, 1., 5))
+box('Street', (60, 60, .1), (0, -20, -.05), M('Cobble', '#a59db3', '#8f879f', 3, ink='cobble', k=2.2))
 for x, z, w in ((-13, 9, 8), (13.5, 8, 9), (-10, 12.5, 4), (11, 12, 5)): box('Far', (w, 4, z*2), (x, 12, 0), M(f'Far{x}', '#8b86a6', '#7a7698'))
 for x, w in ((-9.8, 4.6), (9.8, 4.6)):
     box('Side', (w, .5, 26), (x, .35, 0), M(f'Side{x}', '#b59a86', '#9b8378'))
@@ -171,7 +162,7 @@ for x0, ln in ((1.35, 1.5), (1.62, 2.2), (1.95, 1.7), (-1.75, 1.3), (-2.0, 1.9))
     for p_ in c[4:]:
         L_ = rr.uniform(.10, .17); leaf(mb, p_+np.array([0, -.02, .02]), rr.choice([rr.uniform(-2.9, -2.), rr.uniform(-1.2, -.2)]), L_, L_*.75, .2, -1.3, ['#4d6b45', '#5f7d4d', '#6f8a5a'][rr.integers(3)])
 mb.object('Ivy', [petal_m])
-light('SUN', (-14, -16, 12), (0, 0, 6), 1.7, '#ffc4a4', .12, 'LGT_Afterglow')
+light('SUN', (-7, -18, 10), (0, 0, 0), 3., '#ffffff', 0, 'LGT_Key')
 light('AREA', (2.5, -31, 8.5), (0, -27, 6), 80, '#ffe0c0', 2.5, 'LGT_Hero')
 
 # --- camera: from one window back to the whole street

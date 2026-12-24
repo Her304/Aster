@@ -107,9 +107,13 @@ def key(idb, path, keys, interp='BEZIER', easing='AUTO', index=-1):
 # ---------------------------------------------------------------- mesh building
 class MB:
     """Accumulates grids with a colour, a UV and a material index per vertex/face."""
-    def __init__(s): s.v=[]; s.c=[]; s.uv=[]; s.f=[]; s.m=[]; s.n=0
-    def grid(s, P, C, UV=None, mat=0, closed=False):
+    _id = np.random.default_rng(99)
+    def __init__(s): s.v=[]; s.c=[]; s.uv=[]; s.f=[]; s.m=[]; s.n=0; s.l=[]; s.k=[]
+    def join(s, o, V=None):
+        s.f += [q+s.n for q in o.f]; s.v += V or o.v; s.c += o.c; s.uv += o.uv; s.m += o.m; s.l += o.l; s.k += o.k; s.n += o.n
+    def grid(s, P, C, UV=None, mat=0, closed=False, kind=0., lid=None):
         nu, nv = P.shape[:2]
+        s.l.append(np.tile(MB._id.uniform(0, 1, 3) if lid is None else lid, (nu*nv, 1))); s.k.append(np.full(nu*nv, kind))
         s.v.append(P.reshape(-1, 3)); s.c.append(np.broadcast_to(C, (nu, nv, 3)).reshape(-1, 3))
         if UV is None:
             UV = np.stack(np.meshgrid(np.linspace(0, 1, nu), np.linspace(0, 1, nv), indexing='ij'), -1)
@@ -129,6 +133,8 @@ class MB:
         me.update(calc_edges=True)
         C = np.concatenate(s.c); at = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
         at.data.foreach_set('color', np.c_[C, np.ones(len(C))].astype('f').ravel())
+        for nm, D in (('Lid', np.concatenate(s.l)), ('Uvk', np.c_[np.concatenate(s.uv), np.concatenate(s.k)])):
+            at = me.attributes.new(nm, 'FLOAT_VECTOR', 'POINT'); at.data.foreach_set('vector', D.astype('f').ravel())
         uv = me.uv_layers.new(name='UV'); uv.data.foreach_set('uv', np.concatenate(s.uv)[F.ravel()].astype('f').ravel())
         for m in mats: me.materials.append(m)
         me.validate()
@@ -174,7 +180,7 @@ def aster_mesh(mb, bloom=1., R=1., petals=(30, 26, 20), base='#8d6cc4', tip='#c3
             t = smooth(U, .05, .95)[..., None]
             C = (cd*(1-t)+cb*t)*(1-t)+(cb*(1-t)+ct*t)*t
             C = C*(1-.16*np.cos(V*math.pi*2)[..., None]*(1-U[..., None]*.6))*sh
-            mb.grid(rotz(P, a), np.clip(C, 0, 1), np.stack([U, V*.5+.5], -1), mat[0])
+            mb.grid(rotz(P, a), np.clip(C, 0, 1), np.stack([U, V*.5+.5], -1), mat[0], kind=1.)
     b = float(smooth(bloom, .15, .95)); c0, c1, c2 = map(lin, disc)
     ang = np.linspace(0, 2*math.pi, 6, endpoint=False)
     for i in range(florets):
@@ -189,7 +195,7 @@ def aster_mesh(mb, bloom=1., R=1., petals=(30, 26, 20), base='#8d6cc4', tip='#c3
             P[q, :, 2] = z+math.cos(lean)*h*ph
         col = c0*(1-f)+c1*f if f < .55 else c1*(1-(f-.55)/.45)+c2*(f-.55)/.45
         C = np.stack([col*.45, col*.8, col*1.1, col*.9])[:, None, :]*rng.uniform(.85, 1.12)
-        mb.grid(rotz(P, a), np.clip(C, 0, 1), None, mat[1], closed=True)
+        mb.grid(rotz(P, a), np.clip(C, 0, 1), None, mat[1], closed=True, kind=.5)
     th = np.linspace(0, 2*math.pi, 20, endpoint=False); s_ = np.linspace(0, 1, 7)   # dome beneath florets
     P = np.stack([np.outer(dr*s_*(.6+.4*b), np.cos(th)), np.outer(dr*s_*(.6+.4*b), np.sin(th)),
                   np.repeat((.16*R*(1-s_**2.2)*(.5+.5*b)+.03*R)[:, None], 20, 1)], -1)
@@ -243,14 +249,14 @@ def tube(mb, pts, rad, col, sides=8, mat=0, n=None):
 def leaf(mb, at, az, L, W, pitch=.7, curl=-.9, col='#4f7040', mat=0, seed=0):
     P, U, V = petal(L, W, 0, pitch, curl, cup=.5, groove=.02, tip=1.6, nu=10, nv=5)
     c = lin(col)*(1+.18*np.cos(V*math.pi)[..., None])*(.8+.35*U[..., None])
-    mb.grid(rotz(P, az)+np.array(at), np.clip(c, 0, 1), np.stack([U, V*.5+.5], -1), mat)
+    mb.grid(rotz(P, az)+np.array(at), np.clip(c, 0, 1), np.stack([U, V*.5+.5], -1), mat, kind=.75)
 
 # ---------------------------------------------------------------- materials
 def _mat(name):
     m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
     return m, nt, nt.nodes.new('ShaderNodeOutputMaterial')
 
-def mat_attr(name='M_Petal', rough=.6, translucent=.3, gain=1.):
+def mat_attr(name='M_Petal', rough=.6, translucent=0, gain=1.):
     """Diffuse petal/leaf that reads the mesh colour attribute and lets some light through."""
     m, nt, o = _mat(name); N = nt.nodes.new; L = nt.links.new
     a = N('ShaderNodeAttribute'); a.attribute_name = 'Col'
@@ -263,7 +269,7 @@ def mat_attr(name='M_Petal', rough=.6, translucent=.3, gain=1.):
     else: L(p.outputs[0], o.inputs[0])
     return m
 
-def mat_flat(name, col, rough=.7, noise=.0, nscale=6., bump=0., bscale=40., emit=0., col2=None, spec=.2, coords='Object'):
+def mat_flat(name, col, rough=.7, noise=.0, nscale=6., bump=0., bscale=40., emit=0., col2=None, spec=.2, coords='Object', ink=None, iscale=1.):
     """Solid material with optional blotchy variation towards col2 and a fine bump."""
     m, nt, o = _mat(name); N = nt.nodes.new; L = nt.links.new
     p = N('ShaderNodeBsdfPrincipled'); p.inputs['Roughness'].default_value = rough; p.inputs['Specular IOR Level'].default_value = spec
@@ -280,6 +286,7 @@ def mat_flat(name, col, rough=.7, noise=.0, nscale=6., bump=0., bscale=40., emit
         L(tc.outputs[coords], n.inputs['Vector'])
         b = N('ShaderNodeBump'); b.inputs['Strength'].default_value = bump; b.inputs['Distance'].default_value = .02
         L(n.outputs[0], b.inputs['Height']); L(b.outputs[0], p.inputs['Normal'])
+    if ink: m['ink'] = ink; m['iscale'] = iscale
     if emit: p.inputs['Emission Color'].default_value = hexc(col); p.inputs['Emission Strength'].default_value = emit
     return m
 
@@ -301,6 +308,155 @@ def box(name, size, loc, mat, parent=None, bevel=0., rot=(0, 0, 0)):
     if bevel: b = o.modifiers.new('Bevel', 'BEVEL'); b.width = bevel; b.segments = 2
     return o
 
+# ---------------------------------------------------------------- drawing layers
+def _ink(nt, kind, sc):
+    """Hand-ruled surface marks (0..1) written to the Ink layer: brick, tile, cobble, crack, wood."""
+    N = nt.nodes.new; L = nt.links.new; g = N('ShaderNodeNewGeometry'); sp = N('ShaderNodeSeparateXYZ'); L(g.outputs['Position'], sp.inputs[0])
+    cb = N('ShaderNodeCombineXYZ'); L(sp.outputs[0], cb.inputs[0]); L(sp.outputs[1 if kind == 'cobble' else 2], cb.inputs[1])
+    wob = N('ShaderNodeTexNoise'); wob.inputs['Scale'].default_value = 2.5; L(cb.outputs[0], wob.inputs['Vector'])
+    ad = N('ShaderNodeVectorMath'); ad.operation = 'MULTIPLY_ADD'; ad.inputs[1].default_value = (.12,)*3; L(wob.outputs[1], ad.inputs[0]); L(cb.outputs[0], ad.inputs[2])
+    def patch(lo, hi, s_):
+        n = N('ShaderNodeTexNoise'); n.inputs['Scale'].default_value = s_; n.inputs['Detail'].default_value = 3; L(cb.outputs[0], n.inputs['Vector'])
+        mr = N('ShaderNodeMapRange'); mr.inputs[1].default_value = lo; mr.inputs[2].default_value = hi; L(n.outputs[0], mr.inputs[0]); return mr.outputs[0]
+    if kind in ('brick', 'tile', 'wood'):
+        b = N('ShaderNodeTexBrick'); b.inputs['Scale'].default_value = sc; b.inputs['Mortar Size'].default_value = .012 if kind != 'tile' else .02; b.inputs['Color1'].default_value = b.inputs['Color2'].default_value = (0, 0, 0, 1); b.inputs['Mortar'].default_value = (1, 1, 1, 1)
+        b.inputs['Brick Width'].default_value = {'brick': .5, 'tile': .3, 'wood': 6.}[kind]; b.inputs['Row Height'].default_value = {'brick': .2, 'tile': .28, 'wood': .25}[kind]; L(ad.outputs[0], b.inputs['Vector']); o = b.outputs[0]; p = patch(.52, .62, .9) if kind == 'brick' else patch(.30, .45, 1.3)
+    elif kind == 'cobble':
+        v = N('ShaderNodeTexVoronoi'); v.feature = 'DISTANCE_TO_EDGE'; v.inputs['Scale'].default_value = sc; L(ad.outputs[0], v.inputs['Vector']); c = N('ShaderNodeMath'); c.operation = 'LESS_THAN'; c.inputs[1].default_value = .05; L(v.outputs[0], c.inputs[0]); o = c.outputs[0]; p = patch(.3, .4, .5)
+    else:
+        n = N('ShaderNodeTexNoise'); n.inputs['Scale'].default_value = sc; n.inputs['Detail'].default_value = 5; L(cb.outputs[0], n.inputs['Vector']); a = N('ShaderNodeMath'); a.operation = 'COMPARE'; a.inputs[1].default_value = .5; a.inputs[2].default_value = .006; L(n.outputs[0], a.inputs[0]); o = a.outputs[0]; p = patch(.5, .58, 1.1)
+    m = N('ShaderNodeMath'); m.operation = 'MULTIPLY'; L(o, m.inputs[0]); L(p, m.inputs[1]); return m.outputs[0]
+
+def layers(spp=8, step_on_twos=True):
+    """Switch the scene from finished renders to drawing layers: colour, light, outline ids, petal direction, ink marks."""
+    s = bpy.context.scene; vl = s.view_layers[0]; c = s.cycles
+    c.samples = int(os.environ.get('SPP', spp)); c.use_adaptive_sampling = False; c.use_denoising = False; c.max_bounces = c.diffuse_bounces = c.glossy_bounces = 0; c.pixel_filter_type = 'BLACKMAN_HARRIS'; c.filter_width = 1.3
+    s.render.film_transparent = True; vl.use_pass_diffuse_color = vl.use_pass_diffuse_direct = vl.use_pass_emit = vl.use_pass_z = vl.use_pass_normal = True
+    for n, t in (('Lid', 'COLOR'), ('Uvk', 'COLOR'), ('Ink', 'VALUE')): a = vl.aovs.add(); a.name = n; a.type = t
+    for m in bpy.data.materials:
+        nt = m.node_tree
+        if not nt: continue
+        N = nt.nodes.new; L = nt.links.new; at = N('ShaderNodeAttribute'); at.attribute_name = 'Lid'; oi = N('ShaderNodeObjectInfo'); wn = N('ShaderNodeTexWhiteNoise'); wn.noise_dimensions = '1D'; L(oi.outputs['Random'], wn.inputs['W'])
+        ad = N('ShaderNodeVectorMath'); ad.operation = 'ADD'; L(at.outputs['Vector'], ad.inputs[0]); L(wn.outputs['Color'], ad.inputs[1]); fr = N('ShaderNodeVectorMath'); fr.operation = 'FRACTION'; L(ad.outputs[0], fr.inputs[0])
+        o = N('ShaderNodeOutputAOV'); o.aov_name = 'Lid'; L(fr.outputs[0], o.inputs['Color'])
+        au = N('ShaderNodeAttribute'); au.attribute_name = 'Uvk'; o = N('ShaderNodeOutputAOV'); o.aov_name = 'Uvk'; L(au.outputs['Vector'], o.inputs['Color'])
+        o = N('ShaderNodeOutputAOV'); o.aov_name = 'Ink'; o.inputs['Value'].default_value = 0
+        if m.get('ink') == 'flat': o.inputs['Value'].default_value = 2
+        elif m.get('ink'): L(_ink(nt, m['ink'], m['iscale']), o.inputs['Value'])
+    s.world.use_nodes = True
+    for n in s.world.node_tree.nodes:
+        if n.type == 'BACKGROUND':
+            for l in list(n.inputs[1].links): s.world.node_tree.links.remove(l)
+            n.inputs[1].default_value = 0
+    for l in bpy.data.lights:
+        if l.type != 'SUN': l.energy = 0
+        else: l.angle = 0
+    if step_on_twos:                                    # drawings hold for two frames, the camera does not
+        cams = {o.animation_data.action for o in s.objects if o.animation_data and (o.type == 'CAMERA' or o.name.startswith('EMPTY_CamTarget'))}
+        for a in bpy.data.actions:
+            if a in cams: continue
+            for lay in a.layers:
+                for st in lay.strips:
+                    for cb in st.channelbags:
+                        for fc in cb.fcurves: q = fc.modifiers.new('STEPPED'); q.frame_step = 2; q.frame_offset = 1
+    i = s.render.image_settings
+    try: i.media_type = 'MULTI_LAYER_IMAGE'
+    except (AttributeError, TypeError): pass
+    i.file_format = 'OPEN_EXR_MULTILAYER'; i.color_depth = '16'; i.exr_codec = 'ZIP'
+
+def ink_line(mb, pts, w=.004, n=None): tube(mb, pts, [w*.35, w, w*.8, w*.3], np.array([.012, .014, .02]), 5, n=n)
+
+def person(name, mat, hair='long', hcol='#3a2622', top='#efe6d4', skin='#d9a383', arms='lean', trousers='#54607a', face=False, seed=0, stripe=None, collar=None):
+    """A seated friend drawn like a manga background character. Back faces -Y (towards the camera), or the front if face=True.
+       Returns (root, head pivot, hair pivot). One unit is one metre, hips at the origin."""
+    r = np.random.default_rng(seed); root = empty(name); mb = MB(); BODY = r.uniform(0, 1, 3); a = np.linspace(0, 2*math.pi, 28, endpoint=False); F_ = -1 if face else 1
+    def ring(rows, col, e=2.5, kind=0., lid=None, target=None, off=(0, 0, 0), sh=None):
+        P = np.zeros((len(rows), 28, 3)); ca, sa = np.cos(a), np.sin(a); k = (np.abs(ca)**e+np.abs(sa)**e)**(-1/e)
+        for i, (z, hw, hd, dy) in enumerate(rows): P[i, :, 0] = ca*k*hw; P[i, :, 1] = sa*k*hd+dy; P[i, :, 2] = z
+        C = lin(col) if sh is None else np.stack([lin(col) if not sh(q[0]) else lin(stripe) for q in rows])[:, None, :]
+        (target or mb).grid(P+np.array(off), C, None, closed=True, kind=kind, lid=lid)
+    # torso: relaxed slouch, sloping shoulders, loose hem
+    zs = np.array([-.03, .02, .07, .14, .22, .30, .38, .45, .505, .545, .575, .60]); hw = np.interp(zs, [-.03, .04, .14, .30, .45, .52, .56, .60], [.178, .192, .176, .168, .186, .172, .128, .058]); hd = np.interp(zs, [-.03, .1, .3, .45, .56, .60], [.13, .135, .115, .115, .085, .055])
+    zz = np.linspace(-.03, .60, 34); W_ = np.interp(zz, zs, hw); D_ = np.interp(zz, zs, hd); lean = np.interp(zz, [-.03, .25, .5, .6], [0, -.02, .015, .045])*F_
+    ring([(z, w*(1+.012*math.sin(z*60)), d, l) for z, w, d, l in zip(zz, W_, D_, lean)], top, sh=(lambda z: stripe and int((z+.03)/.045) % 2 == 1) if stripe else None, lid=BODY)
+    ring([(.575, .070, .062, .04*F_), (.605, .062, .056, .047*F_), (.612, .056, .050, .048*F_)], collar or top)                               # neckline
+    ring([(.56, .046, .046, .042*F_), (.61, .042, .043, .048*F_), (.68, .044, .046, .055*F_)], skin, e=2.)
+    if not face:
+        ring([(-.045, .235, .20, .10), (.02, .245, .21, .11), (.08, .20, .17, .15), (.10, .05, .05, .16)], trousers)
+        for sx in (-1, 1): tube(mb, [(sx*.10, .10, .04), (sx*.21, .34, .10), (sx*.13, .50, .06)], [.085, .075, .05], trousers, 12)
+    # arms
+    for sx in (-1, 1):
+        pose = arms if isinstance(arms, str) else arms[(sx+1)//2]
+        pts = {'lean': [(.10, .012, .525), (.150, .01, .500), (.225, -.02, .42), (.262, -.075, .26), (.268, -.13, .09), (.275, -.16, .03)], 'knees': [(.10, .012, .525), (.150, .01, .500), (.232, .05, .41), (.238, .14, .27), (.17, .28, .22), (.09, .34, .21)],
+               'point': [(.10, .015, .52), (.165, .02, .525), (.25, .05, .57), (.335, .10, .69), (.39, .15, .83), (.415, .17, .93)], 'chin': [(.10, 0, .525), (.150, 0, .500), (.225, -.06, .40), (.205, -.17, .25), (.13, -.18, .40), (.075, -.13, .565)], 'sill': [(.10, 0, .525), (.150, 0, .500), (.225, -.06, .38), (.21, -.16, .22), (.13, -.21, .20), (.05, -.225, .188)]}[pose]
+        P3 = [(sx*x, y, z) for x, y, z in pts]; cut = P3[:-1]+[tuple(np.array(P3[-2])*.15+np.array(P3[-1])*.85)]
+        tube(mb, cut, [.030, .056, .056, .052, .046, .049], top, 14, n=32); mb.l[-1] = np.tile(BODY, (len(mb.l[-1]), 1)); d = np.array(P3[-1])-np.array(P3[-2]); d /= np.linalg.norm(d); h = np.array(P3[-1])
+        tube(mb, [h-d*.03, h+d*.015, h+d*.05, h+d*.085], [.024, .034, .032, .014], skin, 10)
+        for k in range(3 if pose == 'point' else 0): tube(mb, [h+d*.06, h+d*(.12+.02*(k == 0))+np.array([(k-1)*.012, 0, 0])], [.010, .006], skin, 6)
+        e0, e1 = np.array(P3[2]), np.array(P3[3]); yb = -.058*(1 if not face else 1)                                                         # sleeve creases
+        for q in (.25, .6, .9): c = e0*(1-q)+e1*q; ink_line(mb, [c+np.array([-sx*.040, yb*.8, .012]), c+np.array([-sx*.010, yb*1.04, -.004]), c+np.array([sx*.018, yb*1.0, -.016*(1+q)])], .0032, 7)
+    yb = lambda z, x: float(np.interp(z, zz, lean))-float(np.interp(z, zz, D_))*(1-min(.97, abs(x)/float(np.interp(z, zz, W_)))**2.5)**.4-.004
+    for sx in (-1, 1):                                                                                                                         # shirt creases
+        for (x0, z0), (x1, z1), (x2, z2) in (((.172, .435), (.150, .418), (.128, .425)), ((.165, .10), (.11, .13), (.06, .125)), ((.17, .045), (.12, .06), (.07, .05))):
+            j = r.normal(0, .012, 6); ink_line(mb, [(sx*(x0+j[0]*.4), yb(z0, x0), z0+j[1]), (sx*(x1+j[2]), yb(z1, x1), z1+j[3]), (sx*(x2+j[4]), yb(z2, x2), z2+j[5])], .0034, 9)
+    if not face: ink_line(mb, [(.004, yb(.36, 0), .36), (-.004, yb(.28, 0), .28), (.006, yb(.2, 0), .21)], .0022, 9)
+    ink_line(mb, [(-.19, yb(.0, .185), .0), (-.1, yb(.0, .1), -.004), (.05, yb(.0, .05), .0), (.19, yb(.0, .185), -.003)], .003, 12)
+    mb.object(name+'_Body', [mat], root)
+    # head
+    hd_ = empty(name+'_Head', (0, .05*F_, .605), root); hd_.scale = (1.24,)*3; mb = MB(); zc = .125
+    ring([(zc+z, w, d, dy*F_) for z, w, d, dy in ((-.118, .012, .016, .045), (-.110, .034, .040, .038), (-.085, .058, .066, .022), (-.05, .075, .085, .008), (-.005, .083, .096, 0), (.045, .083, .098, -.004), (.09, .064, .078, -.006), (.115, .030, .040, -.006), (.121, .004, .006, -.006))], skin, e=2.15)
+    if not (hair in ('long', 'bob')): [ring([(zc+z, w, .012, 0) for z, w in ((-.040, .004), (-.028, .012), (-.004, .017), (.016, .014), (.022, .003))], skin, off=(sx*.088, .01, 0)) for sx in (-1, 1)]
+    if face:
+        dep = lambda x, z: -.0965*math.sqrt(max(0, 1-(x/.090)**2-((z-.01)/.150)**2))-.0045-float(np.interp(-z, [.045, .062, .08], [0, .010, .022]))
+        fl = lambda pts, w: ink_line(mb, [(x, dep(x, z), zc+z) for x, z in pts], w, 11)
+        for sx in (-1, 1):
+            fl([(sx*.056, -.030), (sx*.048, -.018), (sx*.036, -.013), (sx*.024, -.017), (sx*.016, -.028)], .0042)                              # smiling closed eye
+            fl([(sx*.054, -.028), (sx*.062, -.024)], .0030)
+            for k in range(3): P_ = [(sx*(.043+.008*k)-.003*j, dep(sx*(.043+.008*k)-.003*j, -.046-.011*j)-.001, zc-.046-.011*j) for j in (0, 1)]; tube(mb, P_, [.0014, .0010], '#c65f4c', 5)                                              # blush strokes
+        fl([(-.016, -.071), (-.007, -.078), (.006, -.079), (.016, -.071)], .0030); fl([(.002, -.050), (.004, -.054)], .0020)
+    hp = empty(name+'_Hair', (0, 0, zc+.05), hd_); hb = MB(); base = lin(hcol)
+    B = -F_ if False else (-1 if not face else 1)                                                                                             # direction of the back of the head (y)
+    def lock(az, length, w, flick=0., lift=1.02, start=.12, wave=0., arc=1.45, shade=1.):
+        """A tapered clump of hair: over the skull from the crown, then hanging free."""
+        t = np.linspace(0, 1, 15); S = .150*arc; tot = S+length; d = np.array([math.cos(az), math.sin(az)]); P = []
+        for q in t*tot:
+            if q < S: th = start+(arc-start)*q/S; rr, zz_ = math.sin(th), math.cos(th); g = 0
+            else: g = q-S; rr, zz_ = math.sin(arc), math.cos(arc)
+            k = lift*(1+.02*math.sin(q*40+az*3)); P.append((d[0]*(.092*rr*k+flick*g)+wave*math.sin(g*30+az)*.010, d[1]*(.106*rr*k+flick*g*.8), .098*zz_*k-g*(.97 if flick < .5 else .55)-.02))
+        P = np.array(P); T = np.gradient(P, axis=0); nrm = np.stack([np.full(15, d[0]), np.full(15, d[1]), np.full(15, .25)], -1); sd = np.cross(T, nrm); sd /= np.linalg.norm(sd, axis=1)[:, None]+1e-9
+        ww = w*np.clip(np.sin(np.pi*np.clip(t*.80+.12, 0, 1)), 0, 1)**.7*(1-t**7)+.0008; v = np.linspace(-1, 1, 5); G = P[:, None]+sd[:, None]*(ww[:, None]*v[None])[..., None]+nrm[:, None]*((1-v**2)*.006)[None, :, None]
+        gl = np.exp(-((t*tot-S*.42)/.018)**2)*(1.2 if shade > .9 else .5); C = base[None, None]*shade*(1+1.9*gl[:, None, None]*(np.abs(v)[None, :, None] < .8))+gl[:, None, None]*.10
+        hb.grid(G, np.clip(C, 0, 1), np.stack(np.meshgrid(t, v*.5+.5, indexing='ij'), -1), kind=.9)
+    cap = [(z*.098-.02, .090*math.sqrt(max(0, 1-z*z))+.001, .104*math.sqrt(max(0, 1-z*z))+.001, 0) for z in np.linspace(-.75, 1, 14)]
+    cap = [(z, w*(1 if z > -.0 else .97), d*.80, B*.020) for z, w, d, _ in cap]
+    ring(cap, hcol, e=2., target=hb); hb.c[-1] = hb.c[-1]*.55
+    back = lambda f: B*math.pi/2+f                                                                                                              # azimuth measured from the back of the head
+    if hair == 'long':
+        for lay, (n, L0, w, sh) in enumerate(((13, .25, .030, .72), (12, .23, .026, .95), (9, .19, .021, 1.1))):
+            for f in np.linspace(-1.75, 1.75, n)+r.normal(0, .05, n): lock(back(f), L0*r.uniform(.86, 1.1)*(1-.10*abs(f)), w, .02+.03*abs(f), 1.03+.03*lay, wave=.6, shade=sh*r.uniform(.9, 1.1))
+    elif hair == 'bob':
+        for lay, (n, L0, w, sh) in enumerate(((14, .125, .030, .75), (12, .112, .024, 1.))):
+            for f in np.linspace(-1.95, 1.95, n)+r.normal(0, .05, n): lock(back(f), L0*r.uniform(.85, 1.12), w, -.10, 1.05+.04*lay, shade=sh*r.uniform(.9, 1.1))
+    elif hair == 'short':
+        for lay, (n, L0, w, ar, sh) in enumerate(((13, .085, .025, 1.95, .7), (13, .050, .023, 1.7, .88), (13, .022, .021, 1.25, 1.), (10, .018, .018, .9, 1.12))):
+            for f in np.linspace(-1.9-.15*lay, 1.9+.15*lay, n)+r.normal(0, .10, n): lock(back(f), L0*r.uniform(.6, 1.7), w, r.uniform(.0, .30)+.18*lay, 1.03+.035*lay, arc=ar*r.uniform(.92, 1.08), shade=sh*r.uniform(.88, 1.12))
+    elif hair == 'bun':
+        for f in np.linspace(-math.pi, math.pi, 26): lock(back(f), .062*(1-.22*abs(f)) if abs(f) < 1.7 else 0, .022, -.42, 1.04, start=.05, arc=2.05 if abs(f) < 1.7 else 1.35, shade=r.uniform(.8, 1.05))
+        for lay in range(2):
+            for f in np.linspace(-math.pi, math.pi, 11, endpoint=False):
+                q = MB(); P, U, V = petal(.085, .034, .004, .25+.5*lay, 1.9, cup=.3, nu=9, nv=5); hb.grid(rotz(P, f+lay*.3)+np.array([0, -.03*F_, .070]), base*(.85+.3*lay+.5*np.exp(-((U-.5)/.1)**2)[..., None]), np.stack([U, V*.5+.5], -1), kind=.9)
+        for sx in (-1, 1): lock(back(sx*.5), .035, .006, .1, 1.02, arc=1.75)
+    elif hair == 'curly':
+        for i in range(120):
+            f = 1-2*(i+.5)/120; th = math.acos(f); ph = i*2.39996; p = np.array([math.sin(th)*math.cos(ph)*.108, math.sin(th)*math.sin(ph)*.118, f*.112])
+            if p[1]*B < -.030 and p[2] < .040 or p[2] < -.088: continue
+            t = np.linspace(0, 5.6, 12); rr = .024*r.uniform(.8, 1.2)*(1-t/9); n_ = p/np.linalg.norm(p); u_ = np.cross(n_, [.2, .3, .9]); u_ /= np.linalg.norm(u_); w_ = np.cross(n_, u_)
+            tube(hb, [p+u_*rr_*math.cos(q)+w_*rr_*math.sin(q)+n_*.004*q for q, rr_ in zip(t, rr)], [.0085, .010, .005], base*r.uniform(.8, 1.45), 6, n=16)
+    if face:                                                                                                                                     # fringe
+        n = {'short': 12, 'bun': 9, 'curly': 0}.get(hair, 11)
+        for f in np.linspace(-1.15, 1.15, n)+r.normal(0, .06, n): lock(back(math.pi+f), (.030 if abs(f) < .55 else .055)*r.uniform(.75, 1.25), .024, .02, 1.10, arc=1.25+.22*abs(f), shade=r.uniform(.85, 1.1))
+    mb.object(name+'_Face', [mat], hd_); hb.object(name+'_Locks', [mat], hp); return root, hd_, hp
+
 # ---------------------------------------------------------------- output
 def track(points, path, step=1):
     """Write the on-screen position (x, y in 0..1, y down) of named points for every frame."""
@@ -312,19 +468,20 @@ def track(points, path, step=1):
         out[f] = d
     json.dump(out, open(path, 'w'))
 
+EXT = 'exr'
 def cli(out):
     """Usage: reel.py still 40 120 | anim [first last step] | blend file"""
     import time
-    a = sys.argv[1:]; s = bpy.context.scene; os.makedirs(out, exist_ok=True)
+    layers(); a = sys.argv[1:]; s = bpy.context.scene; os.makedirs(out, exist_ok=True)
     def one(f):
-        s.frame_set(f); s.render.filepath = f'{out}/f{f:04d}.png'; t = time.time()
+        s.frame_set(f); s.render.filepath = f'{out}/f{f:04d}.{EXT}'; t = time.time()
         bpy.ops.render.render(write_still=True); print(f'FRAME {f} {time.time()-t:.1f}s', flush=True)
     if a[0] == 'still':
-        s.render.resolution_percentage = int(os.environ.get('PCT', 35)); s.cycles.samples = int(os.environ.get('SPP', 16))
+        s.render.resolution_percentage = int(os.environ.get('PCT', 35)); s.cycles.samples = int(os.environ.get('SPP', 6))
         for f in a[1:]: one(int(f))
     elif a[0] == 'anim':
         s.render.resolution_percentage = int(os.environ.get('PCT', 100)); s.cycles.samples = int(os.environ.get('SPP', s.cycles.samples))
         first, last, step = (int(x) for x in (a[1:] or [1, s.frame_end, 1]))
         for f in range(first, min(last, s.frame_end)+1, step):
-            if not os.path.exists(f'{out}/f{f:04d}.png'): one(f)
+            if not os.path.exists(f'{out}/f{f:04d}.{EXT}'): one(f)
     elif a[0] == 'blend': bpy.ops.wm.save_as_mainfile(filepath=a[1], compress=True)
